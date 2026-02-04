@@ -42,7 +42,10 @@ export function detectFileType(filename: string, content: string): FileType {
   if (lower.includes('audio') || lower.includes('voice') || lower.includes('sfx')) {
     return 'AUDIO_GUIDE';
   }
-  
+  if (lower.includes('dialogue') && lower.includes('script')) {
+    return 'DIALOGUE_SCRIPT';
+  }
+
   // Content-based detection
   if (/^(INT\.|EXT\.|INT\/EXT\.)/im.test(content)) {
     return 'SCREENPLAY';
@@ -1131,4 +1134,112 @@ export function parseStyleGuide(content: string): StyleGuide {
   }
   
   return style as StyleGuide;
+}
+
+// =============================================================================
+// DIALOGUE SCRIPT PARSER
+// =============================================================================
+
+export interface ParsedDialogueScript {
+  totalLines: number;
+  scenes: {
+    number: number;
+    title: string;
+    location?: string;
+    time?: string;
+    dialogueLines: DialogueLine[];
+  }[];
+}
+
+export function parseDialogueScript(content: string): ParsedDialogueScript {
+  const lines = content.split('\n');
+  const scenes: ParsedDialogueScript['scenes'] = [];
+
+  let currentScene: ParsedDialogueScript['scenes'][0] | null = null;
+  let currentCharacter: string | null = null;
+  let currentParenthetical: string | null = null;
+  let lineNumber = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    // Scene header: ### SCENE 1: TITLE or ### SCENE 1 — TITLE
+    const sceneMatch = trimmed.match(/^###\s*SCENE\s*(\d+)[:\s—–-]+(.+)$/i);
+    if (sceneMatch) {
+      if (currentScene) {
+        scenes.push(currentScene);
+      }
+
+      const sceneNum = parseInt(sceneMatch[1], 10);
+      const title = sceneMatch[2].trim();
+
+      currentScene = {
+        number: sceneNum,
+        title,
+        dialogueLines: [],
+      };
+      currentCharacter = null;
+      continue;
+    }
+
+    // Location/time line: *Location: ... | Time: ...*
+    const locationMatch = trimmed.match(/^\*Location:\s*([^|]+)(?:\|\s*Time:\s*(.+))?\*$/i);
+    if (locationMatch && currentScene) {
+      currentScene.location = locationMatch[1].trim();
+      if (locationMatch[2]) {
+        currentScene.time = locationMatch[2].trim();
+      }
+      continue;
+    }
+
+    if (!currentScene) continue;
+
+    // Character name: **CHARACTER** or **CHARACTER** *(O.S.)*
+    const charMatch = trimmed.match(/^\*\*([A-Z][A-Z\s'.-]+)\*\*(?:\s*\*\(([^)]+)\)\*)?$/);
+    if (charMatch) {
+      currentCharacter = charMatch[1].trim();
+      currentParenthetical = charMatch[2] || null;
+      continue;
+    }
+
+    // Parenthetical on its own line: *(whispered)*
+    const parenMatch = trimmed.match(/^\*\(([^)]+)\)\*$/);
+    if (parenMatch && currentCharacter) {
+      currentParenthetical = parenMatch[1];
+      continue;
+    }
+
+    // Dialogue line: > dialogue text
+    if (trimmed.startsWith('>') && currentCharacter) {
+      lineNumber++;
+      const dialogueText = trimmed.replace(/^>\s*/, '').trim();
+
+      currentScene.dialogueLines.push({
+        id: uuid(),
+        character: currentCharacter,
+        text: dialogueText,
+        parenthetical: currentParenthetical || undefined,
+        lineNumber,
+      });
+
+      currentParenthetical = null;
+      continue;
+    }
+
+    // Reset character on empty line or divider
+    if (!trimmed || trimmed === '---') {
+      currentCharacter = null;
+      currentParenthetical = null;
+    }
+  }
+
+  // Don't forget last scene
+  if (currentScene) {
+    scenes.push(currentScene);
+  }
+
+  const totalLines = scenes.reduce((sum, s) => sum + s.dialogueLines.length, 0);
+
+  return { totalLines, scenes };
 }

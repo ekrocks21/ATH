@@ -11,6 +11,7 @@ import {
   parseMusicSuite,
   parseAudioGuide,
   parseStyleGuide,
+  parseDialogueScript,
 } from '@/lib/parsers';
 import type {
   ParsedScreenplay,
@@ -57,7 +58,8 @@ export async function POST(
     let musicCues: ParsedMusicCue[] = [];
     let sfxCues: ParsedSFXCue[] = [];
     let styleGuide: StyleGuide | null = null;
-    
+    const allDialogueLines: DialogueLine[] = [];
+
     const warnings: string[] = [];
     
     // Parse each file
@@ -98,6 +100,14 @@ export async function POST(
             
           case 'STYLE_GUIDE':
             styleGuide = parseStyleGuide(file.content);
+            break;
+
+          case 'DIALOGUE_SCRIPT':
+            const dialogueData = parseDialogueScript(file.content);
+            // Add dialogue lines from the script
+            for (const scene of dialogueData.scenes) {
+              allDialogueLines.push(...scene.dialogueLines);
+            }
             break;
         }
         
@@ -145,8 +155,7 @@ export async function POST(
       }
     }
     
-    // Build all dialogue lines
-    const allDialogueLines: DialogueLine[] = [];
+    // Add dialogue lines from screenplay (if any)
     if (screenplay) {
       for (const scene of screenplay.scenes) {
         allDialogueLines.push(...scene.dialogueLines);

@@ -292,13 +292,14 @@ export function estimateCost(stats: ProjectStats, settings: GenerationSettings):
 // UTILITY TYPES
 // =============================================================================
 
-export type FileType = 
-  | 'SCREENPLAY' 
-  | 'SHOT_LIBRARY' 
-  | 'CHARACTER_BIBLE' 
-  | 'MUSIC_SUITE' 
+export type FileType =
+  | 'SCREENPLAY'
+  | 'SHOT_LIBRARY'
+  | 'CHARACTER_BIBLE'
+  | 'MUSIC_SUITE'
   | 'AUDIO_GUIDE'
   | 'STYLE_GUIDE'
+  | 'DIALOGUE_SCRIPT'
   | 'OTHER';
 
 export type JobType = 
