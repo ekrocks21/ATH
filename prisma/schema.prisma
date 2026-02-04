@@ -1,0 +1,269 @@
+// StudioAI MVP - Database Schema
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =============================================================================
+// PROJECT
+// =============================================================================
+
+model Project {
+  id              String        @id @default(cuid())
+  name            String
+  status          ProjectStatus @default(UPLOADING)
+  
+  // Parsed data (stored as JSON for flexibility)
+  screenplay      Json?         // ParsedScreenplay
+  characters      Json?         // ParsedCharacter[]
+  shots           Json?         // ParsedShot[]
+  musicCues       Json?         // ParsedMusicCue[]
+  sfxCues         Json?         // ParsedSFXCue[]
+  styleGuide      Json?         // StyleGuide settings
+  
+  // Stats
+  stats           Json?         // ProjectStats
+  
+  // Output
+  outputUrl       String?       // Final ZIP URL
+  outputSize      Int?          // Bytes
+  
+  // Preview mode
+  preview         Json?         // PreviewResult
+  metadata        Json?         // Additional metadata
+  
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  completedAt     DateTime?
+  
+  // Relations
+  uploadedFiles   UploadedFile[]
+  jobs            Job[]
+  assets          Asset[]
+  users           UserProject[]
+}
+
+enum ProjectStatus {
+  UPLOADING
+  PARSING
+  REVIEWING
+  GENERATING
+  PACKAGING
+  COMPLETE
+  FAILED
+}
+
+// =============================================================================
+// UPLOADED FILES
+// =============================================================================
+
+model UploadedFile {
+  id            String       @id @default(cuid())
+  projectId     String
+  
+  filename      String
+  originalName  String
+  type          FileType
+  
+  url           String       // Storage URL
+  size          Int
+  mimeType      String
+  
+  content       String?      @db.Text  // Raw text content for parsing
+  parsed        Boolean      @default(false)
+  parseError    String?
+  
+  createdAt     DateTime     @default(now())
+  
+  project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  @@index([projectId])
+}
+
+enum FileType {
+  SCREENPLAY
+  SHOT_LIBRARY
+  CHARACTER_BIBLE
+  MUSIC_SUITE
+  AUDIO_GUIDE
+  STYLE_GUIDE
+  OTHER
+}
+
+// =============================================================================
+// GENERATION JOBS
+// =============================================================================
+
+model Job {
+  id            String      @id @default(cuid())
+  projectId     String
+  
+  type          JobType
+  provider      Provider
+  status        JobStatus   @default(QUEUED)
+  priority      Int         @default(5)
+  
+  // What this job is for
+  category      String      // "character", "shot", "dialogue", "music", "sfx"
+  targetId      String      // Reference ID (character name, shot code, etc.)
+  
+  // Input
+  prompt        String      @db.Text
+  input         Json        // Full parameters
+  
+  // Output
+  output        Json?       // Result data
+  
+  // Tracking
+  attempts      Int         @default(0)
+  error         String?
+  
+  createdAt     DateTime    @default(now())
+  startedAt     DateTime?
+  completedAt   DateTime?
+  
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assets        Asset[]
+  
+  @@index([projectId, status])
+  @@index([status, priority, createdAt])
+}
+
+enum JobType {
+  CHARACTER_PORTRAIT
+  SHOT_IMAGE
+  SHOT_VIDEO
+  DIALOGUE
+  MUSIC
+  SFX
+}
+
+enum Provider {
+  DALLE
+  STABILITY
+  RUNWAY
+  ELEVENLABS
+  SUNO
+}
+
+enum JobStatus {
+  QUEUED
+  PROCESSING
+  COMPLETED
+  FAILED
+  CANCELED
+}
+
+// =============================================================================
+// GENERATED ASSETS
+// =============================================================================
+
+model Asset {
+  id            String      @id @default(cuid())
+  projectId     String
+  jobId         String?
+  
+  type          AssetType
+  category      String      // "character", "shot", "dialogue", "music", "sfx"
+  targetId      String      // What this is for
+  variant       Int         @default(0)  // For multiple variations
+  
+  // File info
+  filename      String
+  url           String
+  thumbnailUrl  String?
+  
+  size          Int
+  mimeType      String
+  
+  // Media properties
+  width         Int?
+  height        Int?
+  duration      Float?      // Seconds for audio/video
+  
+  // Additional metadata
+  metadata      Json        @default("{}")
+  
+  // Selection
+  selected      Boolean     @default(false)  // User selected this variant
+  
+  createdAt     DateTime    @default(now())
+  
+  project       Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  job           Job?        @relation(fields: [jobId], references: [id])
+  
+  @@index([projectId, category])
+  @@index([projectId, targetId])
+}
+
+enum AssetType {
+  IMAGE
+  VIDEO
+  AUDIO
+}
+
+// =============================================================================
+// USER & BILLING
+// =============================================================================
+
+model User {
+  id            String        @id @default(cuid())
+  email         String        @unique
+  name          String?
+  
+  // Stripe
+  stripeCustomerId String?    @unique
+  
+  // Credits
+  credits       Int           @default(0)
+  
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  
+  // Relations
+  projects      UserProject[]
+  transactions  CreditTransaction[]
+}
+
+model UserProject {
+  userId        String
+  projectId     String
+  role          String        @default("owner") // owner, editor, viewer
+  
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  project       Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  @@id([userId, projectId])
+}
+
+model CreditTransaction {
+  id            String        @id @default(cuid())
+  userId        String
+  
+  amount        Int           // Positive for credits added, negative for used
+  type          TransactionType
+  description   String
+  
+  // References
+  projectId     String?
+  jobId         String?
+  paymentId     String?       // Stripe payment intent ID
+  
+  createdAt     DateTime      @default(now())
+  
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  @@index([userId])
+  @@index([projectId])
+}
+
+enum TransactionType {
+  PURCHASE      // Bought credits
+  USAGE         // Used for generation
+  REFUND        // Refunded
+  BONUS         // Free credits
+}
